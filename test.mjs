@@ -1,0 +1,18 @@
+import {DatabaseSync} from 'node:sqlite';import assert from 'node:assert';import w from './worker.js';
+const db=new DatabaseSync(':memory:');
+const st=(q,a=[])=>({bind:(...x)=>st(q,x),run:async()=>db.prepare(q).run(...a),first:async()=>db.prepare(q).get(...a)??null,all:async()=>({results:db.prepare(q).all(...a)})});
+const env={DB:{prepare:q=>st(q),batch:async s=>{for(const x of s)await x.run()}}};
+const call=async(p,method='GET',body,key)=>{const r=await w.fetch(new Request('http://x'+p,{method,body:body&&JSON.stringify(body),headers:key?{authorization:'Bearer '+key}:{}}),env);return[r.status,await r.json()]};
+const [,t]=await call('/api/trees','POST',{name:'A',opens:Date.now()+90000});
+const u='/api/trees/'+t.id,[s,g]=await call(u+'/gifts','POST',{msg:'secret',color:0});assert.equal(s,201);
+assert(!JSON.stringify((await call(u,'GET',null,t.key))[1]).includes('secret'));
+assert.equal((await call(u+'/gifts/'+g.id,'GET',null,t.key))[0],403);
+const real=Date.now;Date.now=()=>real()+2e5;
+assert.equal((await call(u+'/gifts/'+g.id))[0],403);
+assert.equal((await call(u+'/gifts/'+g.id,'GET',null,t.key))[1].msg,'secret');
+assert.equal((await call(u+'/gifts','POST',{msg:'late',color:0}))[0],403);
+assert.equal((await call(u+'/gifts/'+g.id,'DELETE',null,'wrong'))[0],403);
+assert.equal((await call(u+'/gifts/'+g.id,'DELETE',null,t.key))[0],200);
+const html=await(await w.fetch(new Request('http://x/'),env)).text();
+new Function(html.split('<script type="module">')[1].split('</script>')[0]);
+console.log('all checks pass');
